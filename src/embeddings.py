@@ -9,6 +9,13 @@ Pourquoi :
 2. Gestion robuste des rate limits du free tier (retry exponentiel)
 3. NEW : cache MD5 pour eviter de re-payer Mistral sur des chunks deja vus
 
+Fournisseurs d'embeddings (variable EMBEDDING_PROVIDER) :
+- mistral : API Mistral (mistral-embed). Par defaut si MISTRAL_API_KEY est definie.
+- openai  : n'importe quelle API compatible OpenAI (Gemini, OpenAI...), avec
+            EMBEDDING_BASE_URL / EMBEDDING_API_KEY (sinon LLM_BASE_URL / LLM_API_KEY).
+- local   : modele sentence-transformers qui tourne sur la machine, sans cle API.
+            Par defaut si aucune cle Mistral n'est definie.
+
 Implemente l'interface 'Embeddings' de LangChain :
 - embed_documents(texts) -> list[list[float]]
 - embed_query(text) -> list[float]
@@ -18,6 +25,7 @@ import time
 import pickle
 import hashlib
 from pathlib import Path
+import httpx
 from dotenv import load_dotenv
 from mistralai import Mistral
 from mistralai.models.sdkerror import SDKError
@@ -35,12 +43,37 @@ CACHE_DIR = Path("data/cache")
 CACHE_FILE = CACHE_DIR / "embeddings_cache.pkl"
 
 
-def _compute_hash(text):
+def _compute_hash(text, namespace=""):
     """
     Calcule un hash MD5 unique d'un texte.
     Utilise UTF-8 pour garantir la coherence Windows/Mac/Linux.
+
+    `namespace` (fournisseur + modele) evite de melanger dans le cache les vecteurs
+    de deux modeles differents. Vide pour Mistral : les caches existants restent valides.
     """
-    return hashlib.md5(text.encode("utf-8")).hexdigest()
+    payload = f"{namespace}\n{text}" if namespace else text
+    return hashlib.md5(payload.encode("utf-8")).hexdigest()
+
+
+# ============== CHOIX DU FOURNISSEUR ==============
+
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+LOCAL_DEFAULT_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
+
+
+def resolve_provider():
+    """
+    EMBEDDING_PROVIDER = mistral | openai | local.
+    Si non defini : mistral quand MISTRAL_API_KEY existe, sinon local (aucune cle requise).
+    """
+    p = os.getenv("EMBEDDING_PROVIDER", "").strip().lower()
+    if p in ("mistral", "openai", "local"):
+        return p
+    return "mistral" if os.getenv("MISTRAL_API_KEY") else "local"
+
+
+def _openai_base_url():
+    return (os.getenv("EMBEDDING_BASE_URL") or os.getenv("LLM_BASE_URL") or GEMINI_BASE_URL).rstrip("/")
 
 
 def _load_cache():
@@ -76,11 +109,27 @@ class MistralEmbeddings(Embeddings):
     - cache MD5 persistant sur disque (V3.1)
     """
 
-    def __init__(self, model="mistral-embed", batch_size=8, max_retries=6, use_cache=True):
-        api_key = os.getenv("MISTRAL_API_KEY")
-        if not api_key:
-            raise ValueError("MISTRAL_API_KEY manquante dans .env")
-        self.client = Mistral(api_key=api_key)
+    def __init__(self, model="mistral-embed", batch_size=8, max_retries=6, use_cache=True, provider=None):
+        self.provider = provider or resolve_provider()
+        self.client = None
+        self._local_model = None
+        if self.provider == "mistral":
+            api_key = os.getenv("MISTRAL_API_KEY")
+            if not api_key:
+                raise ValueError(
+                    "MISTRAL_API_KEY manquante dans .env. Sans cle Mistral, mets "
+                    "EMBEDDING_PROVIDER=local (aucune cle) ou EMBEDDING_PROVIDER=openai (Gemini...)."
+                )
+            self.client = Mistral(api_key=api_key)
+        elif self.provider == "openai":
+            self._api_key = os.getenv("EMBEDDING_API_KEY") or os.getenv("LLM_API_KEY")
+            if not self._api_key:
+                raise ValueError(
+                    "EMBEDDING_PROVIDER=openai mais ni EMBEDDING_API_KEY ni LLM_API_KEY n'est defini dans .env."
+                )
+            self._url = _openai_base_url() + "/embeddings"
+        # Namespace du cache : vide pour Mistral (compatibilite avec les caches existants)
+        self._ns = "" if self.provider == "mistral" else f"{self.provider}:{model}"
         self.model = model
         self.batch_size = batch_size
         self.max_retries = max_retries
@@ -118,6 +167,38 @@ class MistralEmbeddings(Embeddings):
                     continue
                 raise
 
+    def _call_openai_with_retry(self, inputs):
+        """API compatible OpenAI (Gemini, OpenAI...) : retry exponentiel sur 429 et 5xx."""
+        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
+        for attempt in range(self.max_retries):
+            r = httpx.post(self._url, headers=headers, json={"model": self.model, "input": inputs}, timeout=120)
+            if r.status_code == 429 or r.status_code >= 500:
+                if attempt < self.max_retries - 1:
+                    wait = 2 ** (attempt + 1)
+                    logger.warning(f"Embeddings HTTP {r.status_code}, attente {wait}s, retry {attempt + 2}/{self.max_retries}")
+                    time.sleep(wait)
+                    continue
+            if r.status_code >= 400:
+                raise RuntimeError(f"Embeddings : erreur HTTP {r.status_code} de {self._url} : {r.text[:300]}")
+            data = sorted(r.json()["data"], key=lambda d: d.get("index", 0))
+            self._stats["api_calls"] += 1
+            return [d["embedding"] for d in data]
+
+    def _embed_batch(self, batch_texts):
+        """Calcule les embeddings d'un lot de textes avec le fournisseur choisi."""
+        if self.provider == "mistral":
+            response = self._call_api_with_retry(batch_texts)
+            return [item.embedding for item in response.data]
+        if self.provider == "openai":
+            return self._call_openai_with_retry(batch_texts)
+        # local
+        if self._local_model is None:
+            from sentence_transformers import SentenceTransformer
+            logger.info(f"Embeddings locaux : chargement de {self.model} (premier lancement : telechargement)...")
+            self._local_model = SentenceTransformer(self.model)
+        self._stats["api_calls"] += 1
+        return self._local_model.encode(batch_texts, normalize_embeddings=True).tolist()
+
     def embed_documents(self, texts):
         """
         Embed une liste de textes avec cache MD5.
@@ -129,7 +210,7 @@ class MistralEmbeddings(Embeddings):
         4. Mettre a jour le cache + retourner les embeddings dans l'ordre original
         """
         # Etape 1 : calculer les hashes
-        hashes = [_compute_hash(text) for text in texts]
+        hashes = [_compute_hash(text, self._ns) for text in texts]
 
         # Etape 2 : identifier les misses
         if self.use_cache:
@@ -144,6 +225,7 @@ class MistralEmbeddings(Embeddings):
             logger.info(f"Cache : {n_hits} hits / {n_misses} misses sur {len(texts)} textes.")
 
         # Etape 3 : appeler l'API uniquement sur les misses, par batches
+        fresh = {}  # embeddings calcules pendant cet appel (utile meme sans cache)
         if missing_indices:
             missing_texts = [texts[i] for i in missing_indices]
 
@@ -156,13 +238,13 @@ class MistralEmbeddings(Embeddings):
                 n_batches = (len(missing_texts) + self.batch_size - 1) // self.batch_size
                 logger.info(f"Batch {batch_idx_num}/{n_batches} ({len(batch_texts)} chunks)...")
 
-                response = self._call_api_with_retry(batch_texts)
-                batch_embeddings = [item.embedding for item in response.data]
+                batch_embeddings = self._embed_batch(batch_texts)
 
                 # Met a jour le cache avec les nouveaux embeddings
                 for local_idx, embedding in zip(batch_indices_in_missing, batch_embeddings):
                     original_idx = missing_indices[local_idx]
                     h = hashes[original_idx]
+                    fresh[h] = embedding
                     if self.use_cache:
                         self._cache[h] = embedding
 
@@ -179,13 +261,7 @@ class MistralEmbeddings(Embeddings):
         # Etape 4 : reconstruire la liste d'embeddings dans l'ordre original
         result = []
         for h in hashes:
-            if self.use_cache and h in self._cache:
-                result.append(self._cache[h])
-                # Ne compte comme hit que les chunks deja presents AVANT cet appel
-            else:
-                # Cas ou use_cache=False : on a tous appele l'API, recuperer depuis _cache temporaire
-                # mais en mode no-cache, _cache reste vide -> impossible ici en realite
-                pass
+            result.append(fresh[h] if h in fresh else self._cache[h])
 
         # Update stats hits (uniquement les vrais hits, pas les nouveaux ajouts)
         self._stats["hits"] += n_hits
@@ -197,14 +273,13 @@ class MistralEmbeddings(Embeddings):
         Embed un texte unique (pour une question utilisateur).
         Egalement cache : si la meme question est posee 2 fois, 0 appel API.
         """
-        h = _compute_hash(text)
+        h = _compute_hash(text, self._ns)
 
         if self.use_cache and h in self._cache:
             self._stats["hits"] += 1
             return self._cache[h]
 
-        response = self._call_api_with_retry([text])
-        embedding = response.data[0].embedding
+        embedding = self._embed_batch([text])[0]
 
         if self.use_cache:
             self._cache[h] = embedding
@@ -219,9 +294,18 @@ class MistralEmbeddings(Embeddings):
 
 
 def get_embeddings_model():
-    """Retourne une instance de notre wrapper MistralEmbeddings."""
-    model_name = os.getenv("EMBEDDING_MODEL", "mistral-embed")
-    return MistralEmbeddings(model=model_name)
+    """Retourne une instance de notre wrapper MistralEmbeddings (fournisseur choisi par resolve_provider)."""
+    provider = resolve_provider()
+    model_name = os.getenv("EMBEDDING_MODEL", "").strip()
+    if provider == "mistral":
+        model_name = model_name or "mistral-embed"
+    elif model_name in ("", "mistral-embed"):
+        # Valeur laissee a Mistral dans .env : on prend le modele par defaut du fournisseur choisi
+        if provider == "local":
+            model_name = LOCAL_DEFAULT_MODEL
+        else:
+            model_name = "gemini-embedding-001" if _openai_base_url() == GEMINI_BASE_URL else "text-embedding-3-small"
+    return MistralEmbeddings(model=model_name, provider=provider)
 
 
 # ============== UTILITAIRES CACHE ==============
