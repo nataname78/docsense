@@ -10,11 +10,12 @@ Pourquoi :
 3. NEW : cache MD5 pour eviter de re-payer Mistral sur des chunks deja vus
 
 Fournisseurs d'embeddings (variable EMBEDDING_PROVIDER) :
-- mistral : API Mistral (mistral-embed). Par defaut si MISTRAL_API_KEY est definie.
-- openai  : n'importe quelle API compatible OpenAI (Gemini, OpenAI...), avec
+- openai  : Gemini (par defaut) ou toute API compatible OpenAI, avec
             EMBEDDING_BASE_URL / EMBEDDING_API_KEY (sinon LLM_BASE_URL / LLM_API_KEY).
+            Par defaut quand LLM_API_KEY est definie.
+- mistral : API Mistral (mistral-embed). Par defaut si seule MISTRAL_API_KEY est definie.
 - local   : modele sentence-transformers qui tourne sur la machine, sans cle API.
-            Par defaut si aucune cle Mistral n'est definie.
+            Par defaut si aucune cle n'est definie.
 
 Implemente l'interface 'Embeddings' de LangChain :
 - embed_documents(texts) -> list[list[float]]
@@ -63,13 +64,20 @@ LOCAL_DEFAULT_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
 
 def resolve_provider():
     """
-    EMBEDDING_PROVIDER = mistral | openai | local.
-    Si non defini : mistral quand MISTRAL_API_KEY existe, sinon local (aucune cle requise).
+    EMBEDDING_PROVIDER = openai | mistral | local.
+    Si non defini : Gemini (openai) quand LLM_API_KEY existe, sinon Mistral quand
+    MISTRAL_API_KEY existe, sinon local (aucune cle requise).
+    LLM_PROVIDER=mistral explicite : Mistral (ou local s'il n'y a pas de cle Mistral).
     """
     p = os.getenv("EMBEDDING_PROVIDER", "").strip().lower()
     if p in ("mistral", "openai", "local"):
         return p
-    return "mistral" if os.getenv("MISTRAL_API_KEY") else "local"
+    has_mistral = bool(os.getenv("MISTRAL_API_KEY"))
+    if os.getenv("LLM_PROVIDER", "").strip().lower() == "mistral":
+        return "mistral" if has_mistral else "local"
+    if os.getenv("LLM_API_KEY"):
+        return "openai"
+    return "mistral" if has_mistral else "local"
 
 
 def _openai_base_url():
@@ -117,8 +125,8 @@ class MistralEmbeddings(Embeddings):
             api_key = os.getenv("MISTRAL_API_KEY")
             if not api_key:
                 raise ValueError(
-                    "MISTRAL_API_KEY manquante dans .env. Sans cle Mistral, mets "
-                    "EMBEDDING_PROVIDER=local (aucune cle) ou EMBEDDING_PROVIDER=openai (Gemini...)."
+                    "MISTRAL_API_KEY manquante dans .env. Sans cle Mistral, mets LLM_API_KEY (Gemini) "
+                    "ou EMBEDDING_PROVIDER=local (aucune cle)."
                 )
             self.client = Mistral(api_key=api_key)
         elif self.provider == "openai":
