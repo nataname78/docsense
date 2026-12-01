@@ -26,7 +26,10 @@ class _OpenAICompatChat:
         body = {"model": model, "messages": messages, "stream": stream}
         if temperature is not None:
             body["temperature"] = temperature
-        effort = os.getenv("LLM_REASONING", "low")
+        # reasoning_effort n'existe que chez certains fournisseurs (Gemini 2.5...). Les autres
+        # (OpenAI gpt-4o-mini, Groq...) renvoient une erreur 400 : on ne l'envoie par defaut que pour Gemini.
+        default_effort = "low" if "generativelanguage.googleapis.com" in self._url else "off"
+        effort = os.getenv("LLM_REASONING", default_effort)
         if effort and effort != "off":
             body["reasoning_effort"] = effort
         return body
