@@ -1,10 +1,12 @@
 """
 Client LLM unique pour DocSense.
 
-Par defaut : le SDK Mistral. Si LLM_PROVIDER=openai : n'importe quel fournisseur
-compatible avec l'API OpenAI (par exemple Gemini, Groq), choisi avec
-LLM_BASE_URL, LLM_API_KEY et LLM_MODEL. L'objet renvoye a la meme interface que
-le SDK Mistral (chat.complete / chat.stream), donc le reste du code ne change pas.
+Par defaut : Gemini (ou tout fournisseur compatible avec l'API OpenAI : Groq, OpenAI...),
+choisi avec LLM_API_KEY, LLM_BASE_URL et LLM_MODEL. Mistral reste disponible avec
+LLM_PROVIDER=mistral et MISTRAL_API_KEY.
+Si LLM_PROVIDER n'est pas defini : Gemini quand LLM_API_KEY existe, sinon Mistral quand
+MISTRAL_API_KEY existe. L'objet renvoye a la meme interface que le SDK Mistral
+(chat.complete / chat.stream), donc le reste du code ne change pas.
 """
 import json
 import os
@@ -15,6 +17,7 @@ from mistralai import Mistral as _MistralSDK
 from mistralai.models.sdkerror import SDKError
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+DEFAULT_MODEL = "gemini-2.5-flash"
 
 
 class _OpenAICompatChat:
@@ -23,6 +26,10 @@ class _OpenAICompatChat:
         self._headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
     def _body(self, model, messages, temperature, stream):
+        # Le reste du code demande "mistral-small-latest" quand LLM_MODEL n'est pas defini :
+        # avec un fournisseur compatible OpenAI, on prend alors le modele par defaut (Gemini).
+        if not os.getenv("LLM_MODEL") and str(model).startswith("mistral"):
+            model = DEFAULT_MODEL
         body = {"model": model, "messages": messages, "stream": stream}
         if temperature is not None:
             body["temperature"] = temperature
@@ -67,10 +74,18 @@ class _OpenAICompatClient:
 
 
 def Mistral(api_key=None, **kwargs):
-    """Fabrique le client : SDK Mistral par defaut, ou fournisseur compatible OpenAI."""
-    if os.getenv("LLM_PROVIDER", "mistral").lower() == "openai":
+    """Fabrique le client : Gemini (ou compatible OpenAI) par defaut, Mistral en option."""
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+    mistral_key = api_key or os.getenv("MISTRAL_API_KEY")
+    if provider not in ("openai", "mistral"):
+        # Pas de choix explicite : Gemini d'abord, Mistral si c'est la seule cle disponible
+        provider = "mistral" if (mistral_key and not os.getenv("LLM_API_KEY")) else "openai"
+    if provider == "openai":
         key = os.getenv("LLM_API_KEY")
         if not key:
-            raise RuntimeError("LLM_PROVIDER=openai mais LLM_API_KEY n'est pas defini.")
+            raise RuntimeError(
+                "Cle API manquante : mets LLM_API_KEY dans .env (cle Gemini gratuite sur "
+                "aistudio.google.com/apikey). Pour utiliser Mistral : LLM_PROVIDER=mistral et MISTRAL_API_KEY."
+            )
         return _OpenAICompatClient(key, os.getenv("LLM_BASE_URL", DEFAULT_BASE_URL))
-    return _MistralSDK(api_key=api_key, **kwargs)
+    return _MistralSDK(api_key=mistral_key, **kwargs)
