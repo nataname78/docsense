@@ -475,7 +475,7 @@ Ces limites sont documentées dans la section Roadmap V4 ci-dessous.
  
 - Python 3.11 (testé sur cette version ; 3.10 devrait fonctionner)
 - Git (pour cloner le repo)
-- Une clé API Mistral (gratuite, sans carte bancaire, sur [console.mistral.ai](https://console.mistral.ai))
+- Une clé API : Mistral (gratuite, sans carte bancaire, sur [console.mistral.ai](https://console.mistral.ai)), ou Gemini, ou tout fournisseur compatible OpenAI. Sans aucune clé, les embeddings peuvent tourner en local (voir « Choisir son fournisseur d'API »)
 ### Installation pas à pas
  
 ```bash
@@ -495,7 +495,7 @@ source venv/bin/activate
 # 4. Installer les dépendances (~2-3 minutes)
 pip install -r requirements.txt
  
-# 5. Configurer la clé API Mistral
+# 5. Configurer la clé API (Mistral par défaut ; Gemini ou autre : voir « Choisir son fournisseur d'API » plus bas)
 cp .env.example .env
 # Puis ouvrir .env et y coller votre clé Mistral
 ```
@@ -509,6 +509,22 @@ EMBEDDING_MODEL=mistral-embed
 LOG_LEVEL=INFO
 ```
  
+### Choisir son fournisseur d'API
+
+DocSense fait deux sortes d'appels externes : le **LLM** (la génération des réponses) et les **embeddings** (la recherche dans les PDF). Chacun se règle dans `.env`. Le fichier `.env.example` contient les trois configurations prêtes à décommenter.
+
+| Tu as... | Configuration |
+|---|---|
+| Une clé Mistral (gratuite) | Option A : rien à changer |
+| Une clé Gemini (gratuite, [aistudio.google.com/apikey](https://aistudio.google.com/apikey)), Groq, OpenAI... | Option B : `LLM_PROVIDER=openai`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` |
+| Pas de clé pour les embeddings | `EMBEDDING_PROVIDER=local` : un modèle sentence-transformers tourne sur ta machine (~470 Mo, téléchargé au premier lancement) |
+
+Bon à savoir :
+- Si `EMBEDDING_PROVIDER` n'est pas défini, DocSense prend Mistral quand `MISTRAL_API_KEY` existe, et le modèle local sinon. Avec une clé Gemini seule, tout fonctionne donc sans clé Mistral.
+- Quand tu changes de fournisseur d'embeddings, supprime le dossier `data/indexes/` (les vecteurs n'ont pas la même taille) et réindexe tes PDF. Le cache `data/cache/` peut rester : ses entrées sont séparées par modèle.
+- Une erreur 429 veut dire que le quota gratuit est atteint. Le code réessaie seul (2 s, 4 s, 8 s...) ; si ça persiste, attends une minute.
+- Les scripts d'évaluation (`tests/llm_judge.py`, `python -m tests.evaluate_rag`) appellent encore l'API Mistral directement.
+
 ### Lancer l'application
  
 ```bash
