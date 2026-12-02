@@ -1,0 +1,10 @@
+services:
+  docsense:
+    build: .
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    volumes:
+      # Garde les PDF et les index entre deux lancements.
+      - ./data:/app/data
