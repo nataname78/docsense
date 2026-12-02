@@ -1,0 +1,29 @@
+name: docker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - docker-compose.yml
+      - requirements.txt
+      - .github/workflows/docker.yml
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire l'image
+        run: docker build -t docsense .
+      - name: Lancer le conteneur
+        run: docker run -d --name docsense -p 8501:8501 -e LLM_API_KEY=cle-factice docsense
+      - name: Attendre que l'application réponde
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:8501/_stcore/health; then echo " OK"; exit 0; fi
+            sleep 3
+          done
+          docker logs docsense
+          exit 1
