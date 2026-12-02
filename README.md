@@ -888,7 +888,7 @@ Projet personnel développé pour explorer concrètement l'écosystème des agen
  
 Disponible pour échanger sur :
 - Mises en application du RAG / agents IA en cabinet ou en entreprise
-- Opportunités en CDI / CDD / mission / alternance / stage en IA, data engineering, ou ingénierie logicielle orientée IA
+- Opportunités en CDI / CDD / mission en IA, data engineering, ou ingénierie logicielle orientée IA
 - Collaborations sur des projets portfolio similaires
 ---
  
