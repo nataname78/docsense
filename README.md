@@ -403,6 +403,18 @@ python -m tests.evaluate_rag            # lance l'éval complète (~10-15 min)
 #             data/eval_results/eval_report_*.md (rapport lisible)
 ```
  
+### Évaluation n°2 : rapport d'exemple Lumeria (2 déc. 2026)
+
+50 questions (`tests/evaluation_dataset_lumeria.py`) sur le rapport fictif de la démo en ligne (2 pages), dont 13 questions dont la réponse n'est pas dans le document. Lancement : `python -m tests.evaluate_lumeria`. Modèle `gemini-3.5-flash-lite`, embeddings Gemini, sans LLM-juge : des règles simples et reproductibles (les chiffres attendus sont-ils dans la réponse ? le système refuse-t-il quand l'information manque, sans rien inventer ?).
+
+| Mesure | Résultat |
+|---|---|
+| Bonne réponse (37 questions avec réponse) | 37 / 37 |
+| Bon passage retrouvé | 100 % |
+| Refus correct, sans rien inventer (13 questions sans réponse) | 13 / 13 |
+
+Deux points d'honnêteté. Au premier passage le script affichait 48/50 : les 2 échecs venaient de ma règle de notation (les réponses « Lyon » et « AquaSense Pro, aux collectivités » étaient justes), pas du système ; j'ai corrigé la règle puis re-noté les mêmes réponses. Et le document ne fait que 2 pages : le retrieval y est presque trivial, donc ce jeu mesure surtout la fidélité des réponses et l'anti-hallucination, pas la recherche sur un gros corpus (c'est le rôle de l'évaluation LVMH ci-dessous). Un seul passage, un seul modèle : un ordre de grandeur, pas une preuve.
+
 ### Résultats V3 (30 mai 2026)
  
 #### Scores moyens GLOBAUX
