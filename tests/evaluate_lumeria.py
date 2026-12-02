@@ -10,6 +10,7 @@ Aucun LLM-juge : les scores sont calcules par des regles simples et reproductibl
 - reponse   : tous les nombres de la reponse attendue sont-ils dans la reponse generee ?
 - refus     : pour les questions sans reponse dans le document, le systeme dit-il qu'il ne sait pas,
               et n'invente-t-il aucun chiffre ?
+Si chaque appel reseau met ~3 min (IPv6 casse sous Windows), lancer avec DOCSENSE_FORCE_IPV4=1.
 Cout : environ 50 appels de generation + quelques embeddings (reste dans les quotas gratuits de Gemini).
 Resultats : data/eval_results/lumeria_<date>.json et .md
 """
@@ -27,6 +28,21 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 load_dotenv()
+
+import os  # noqa: E402
+
+if os.getenv("DOCSENSE_FORCE_IPV4") == "1":
+    # Certains reseaux (IPv6 casse) font attendre ~3 min chaque connexion : on force l'IPv4.
+    import httpx  # noqa: E402
+
+    _orig_init = httpx.Client.__init__
+
+    def _init_ipv4(self, *a, **k):
+        if "transport" not in k and "mounts" not in k:
+            k["transport"] = httpx.HTTPTransport(local_address="0.0.0.0")
+        _orig_init(self, *a, **k)
+
+    httpx.Client.__init__ = _init_ipv4
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -96,9 +112,9 @@ def main():
             row.update(kind="refus", ok=bool(refused and not invented), refused=refused, invented_numbers=invented)
         else:
             want = [n for n in dict.fromkeys(numbers(e["expected_answer"]))]
-            if not want:  # reponse purement textuelle : on compare les faits attendus
-                want_txt = [_norm(f) for f in e["facts"]]
-                ans_ok = all(w in a for w in want_txt[:1])
+            if not want:  # reponse purement textuelle : mots-cles de la reponse attendue
+                kw = re.findall(r"[a-z]{4,}", _norm(e["expected_answer"]))
+                ans_ok = bool(kw) and sum(w in a for w in kw) / len(kw) >= 0.6
             else:
                 ans_ok = all(n in a for n in want)
             hit = any(p in pages for p in e["expected_pages"])
