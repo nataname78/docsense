@@ -161,7 +161,7 @@ if "summary" not in st.session_state:
 # ============== SIDEBAR ==============
 with st.sidebar:
     st.title("📄 DocSense")
-    st.caption("Agent IA d'analyse documentaire — Mistral + FAISS")
+    st.caption("Agent IA d'analyse documentaire — recherche hybride BM25 + FAISS")
 
     st.divider()
     st.subheader("1. Ajouter un PDF")
