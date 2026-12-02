@@ -784,7 +784,7 @@ Les rapports sont générés dans `data/eval_results/` (JSON + Markdown).
 - **V4** : abstraire `src/generation.py` derrière une interface `LLMProvider` qui permet de switcher Mistral ↔ Ollama ↔ Claude via une variable d'env
 #### Pas encore déployé
 - **Limite** : tourne uniquement en local Streamlit sur ma machine — pas de version publique consultable par un recruteur ou un client
-- **Fait (2 déc. 2026)** : `Dockerfile` et `docker-compose.yml` ajoutés (`docker compose up` avec un fichier `.env`). Je n'ai pas encore testé le build moi-même : à vérifier avant de s'y fier
+- **Fait (2 déc. 2026)** : `Dockerfile` et `docker-compose.yml` ajoutés (`docker compose up` avec un fichier `.env`). Le build est testé par GitHub Actions (image construite, conteneur lancé, application qui répond, 2 déc. 2026)
 - **V4** : déploiement Streamlit Cloud (gratuit, public) avec quota Mistral configuré via Secrets
 - **V4** : envisager une API FastAPI parallèle pour expositions B2B (clients qui veulent intégrer dans leur propre UI)
 #### UI Streamlit limitée
@@ -803,7 +803,7 @@ Les rapports sont générés dans `data/eval_results/` (JSON + Markdown).
 | Priorité | Feature | Effort | Impact |
 |---|---|---|---|
 | Haute | Streamlit Cloud deploy | 2h | Démo publique pour recruteur |
-| Fait | Dockerfile + compose (build à tester) | 3h | Reproductibilité out-of-the-box |
+| Fait | Dockerfile + compose (build testé en CI) | 3h | Reproductibilité out-of-the-box |
 | Haute | Golden dataset 50+ questions | 6h | Éval beaucoup plus robuste |
 | Moyenne | Support Ollama local | 4h | Indépendance API, démo offline |
 | Moyenne | LLM-juge externe (Claude) | 3h | Casse le biais generateur=juge |
