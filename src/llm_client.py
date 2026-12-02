@@ -17,7 +17,7 @@ from mistralai import Mistral as _MistralSDK
 from mistralai.models.sdkerror import SDKError
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 class _OpenAICompatChat:
