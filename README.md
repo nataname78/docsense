@@ -9,6 +9,7 @@
 [![FAISS](https://img.shields.io/badge/Vector_Store-FAISS-green.svg)](https://github.com/facebookresearch/faiss)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-red.svg)](https://streamlit.io/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![tests](https://github.com/nataname78/docsense/actions/workflows/ci.yml/badge.svg)](https://github.com/nataname78/docsense/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/Version-3.0-purple.svg)](#changelog-v3)
  
 **Posez une question en langage naturel sur vos documents financiers ou techniques. Obtenez une réponse précise, sourcée, et auditable.**
@@ -771,18 +772,16 @@ Les rapports sont générés dans `data/eval_results/` (JSON + Markdown).
 - **V4** : abstraire `src/generation.py` derrière une interface `LLMProvider` qui permet de switcher Mistral ↔ Ollama ↔ Claude via une variable d'env
 #### Pas encore déployé
 - **Limite** : tourne uniquement en local Streamlit sur ma machine — pas de version publique consultable par un recruteur ou un client
-- **Limite** : pas de Dockerfile → pas reproductible "out of the box" sur un autre poste
+- **Fait (2 déc. 2026)** : `Dockerfile` et `docker-compose.yml` ajoutés (`docker compose up` avec un fichier `.env`). Je n'ai pas encore testé le build moi-même : à vérifier avant de s'y fier
 - **V4** : déploiement Streamlit Cloud (gratuit, public) avec quota Mistral configuré via Secrets
-- **V4** : ajout d'un Dockerfile + `docker-compose.yml` pour build/run reproductible localement
 - **V4** : envisager une API FastAPI parallèle pour expositions B2B (clients qui veulent intégrer dans leur propre UI)
 #### UI Streamlit limitée
 - **Limite** : Streamlit est génial pour un POC, mais c'est single-user, stateless entre sessions (sauf st.session_state), pas adapté à du multi-user concurrent
 - **Limite** : pas de gestion des utilisateurs, pas d'historique persistant entre connexions, pas de partage d'un index entre comptes
 - **V4** : version FastAPI + frontend React si l'évolution justifie de quitter Streamlit
 - **V4 ou V5** : ajout d'une base SQLite ou PostgreSQL pour persister les conversations et les indexes par utilisateur
-#### Tests : pas de CI/CD
-- **Limite** : la suite pytest (26 tests V3.7) tourne uniquement en local quand je la lance manuellement
-- **V4** : configurer GitHub Actions pour lancer `pytest` automatiquement à chaque push, avec badge de statut dans le README
+#### Tests : intégration continue
+- **Fait (2 déc. 2026)** : GitHub Actions lance `pytest` à chaque push (28 tests, sans appel d'API ; `tests/test_api.py` est exclu car il demande une clé). Le workflow passe
 - **V4** : ajouter des tests d'intégration plus poussés (test end-to-end : upload PDF → index → question → réponse cohérente)
 #### Métriques d'évaluation custom
 - **Limite** : les 4 métriques RAGAS-inspired sont mon implémentation, pas la lib RAGAS officielle. Avantage : code maîtrisé, reproductible. Inconvénient : pas directement comparable à des benchmarks publics utilisant RAGAS
@@ -792,11 +791,11 @@ Les rapports sont générés dans `data/eval_results/` (JSON + Markdown).
 | Priorité | Feature | Effort | Impact |
 |---|---|---|---|
 | Haute | Streamlit Cloud deploy | 2h | Démo publique pour recruteur |
-| Haute | Dockerfile + compose | 3h | Reproductibilité out-of-the-box |
+| Fait | Dockerfile + compose (build à tester) | 3h | Reproductibilité out-of-the-box |
 | Haute | Golden dataset 50+ questions | 6h | Éval beaucoup plus robuste |
 | Moyenne | Support Ollama local | 4h | Indépendance API, démo offline |
 | Moyenne | LLM-juge externe (Claude) | 3h | Casse le biais generateur=juge |
-| Moyenne | GitHub Actions CI | 2h | Badge tests passants |
+| Fait | GitHub Actions CI | 2h | Badge tests passants |
 | Bonus | Vidéo démo 3 min | 2h | Recruteur peut tout voir sans cloner |
 | Bonus | Article de blog technique | 5h | Démontre la capacité à expliquer |
  
